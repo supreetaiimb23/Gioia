@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.DS_Store
+typedb-data/
+typedb-logs/
+
+# Study data stays on this machine: transcripts, prepared text, runs, outputs,
+# and the redaction map (it names the real hospitals and people).
+studies/*
+!studies/example/

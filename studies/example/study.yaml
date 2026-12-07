@@ -1,0 +1,52 @@
+# Example study. Put transcripts in raw/, list them under sources, write your research questions.
+# Every research question becomes its own coding run over the same transcripts.
+
+name: example
+model: opus          # Claude model for the coding agents (opus | sonnet)
+calibration: 1       # how many interviews are coded and reviewed first
+seed: 1              # interview order
+
+levels:              # names for the three levels in exports
+  concept: 1st-order concept
+  theme: 2nd-order theme
+  dimension: Aggregate dimension
+#  concept: Code       # or the code / category / theme naming
+#  theme: Category
+#  dimension: Theme
+
+speakers:
+  interviewer: [Me]          # interviewer's label in the transcripts; never quoted
+  aliases: {Dictor: Doctor}  # transcription typos -> correct label
+
+redact:                      # replaced before any text reaches a model
+  Example Hospital: "[Hospital A]"
+  Example City: "[City 1]"
+
+sources:
+  - {id: P01, file: raw/P01.docx, kind: interview, participant: "Doctor 1 (ENT)"}
+  - {id: P02, file: raw/P02.docx, kind: interview, participant: "Doctor 2 (Internal Medicine)"}
+  # - {id: OBS1, file: raw/shadowing_day1.docx, kind: observation, participant: "Shadowing, Doctor 1"}
+
+context:
+  study_context: >
+    Ethnographic study at a large corporate hospital in India that had recently implemented an
+    electronic medical record (EMR). Semi-structured interviews with consultant doctors.
+
+research_questions:
+  - id: rq-power
+    question: How does HIT interact with the reproduction of doctors' historically rooted social standing?
+    stance: >
+      Interpretive IS researchers taking a radical power perspective on doctors' resistance to HIT.
+    sensitizing_concepts: >
+      Bourdieu's practice theory: field, habitus, forms of capital. These orient attention only.
+
+  - id: rq-workflow
+    question: How do doctors experience the EMR as changing the efficiency and organisation of their everyday clinical work?
+    stance: >
+      Health informatics researchers evaluating an EMR rollout for hospital management.
+    sensitizing_concepts: >
+      Workflow, information access, workload, task delegation, usability.
+
+# Optional: a published coding table to benchmark against (evaluation only, never shown to the agent).
+# Rows of evidence / code / category / theme; see gioia-rq/grq/benchmark.py.
+# reference: reference/published_codes.yaml
