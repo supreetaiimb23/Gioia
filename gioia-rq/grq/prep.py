@@ -181,8 +181,16 @@ def normalise_speakers(text: str, aliases: dict[str, str], interviewer: list[str
     iv_names = {x.lower() for x in interviewer}
     iv = [s for s in speakers if s.lower() in iv_names] or [s for s in speakers if s.lower() in INTERVIEWER_NAMES]
     if not iv and len(speakers) >= 2:
+        turns, cur = [], None   # a turn runs until the next label (Otter puts the text on the next line)
+        for lab, t in rows:
+            if lab:
+                cur = [canon(lab), t]
+                turns.append(cur)
+            elif cur is not None and t.strip():
+                cur[1] = (cur[1] + " " + t).strip()
+
         def qratio(spk):
-            ts = [t for lab, t in rows if lab and canon(lab) == spk]
+            ts = [t for lab, t in turns if lab == spk]
             return sum(t.rstrip().endswith("?") for t in ts) / max(len(ts), 1)
         guess = max(speakers, key=qratio)
         if qratio(guess) > 0.2:
