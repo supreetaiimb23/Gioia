@@ -96,6 +96,65 @@ def _jobs_html(key: str | None = None) -> str:
     return refresh + "<h2>Jobs</h2>" + "".join(rows)
 
 
+ACCEPT = ".docx,.doc,.txt,.md,.pdf,.rtf,.odt,.html,.htm"
+
+
+def _sources_html(study: Study) -> str:
+    import json
+
+    rep = {}
+    f = study.prepared / "prep_report.json"
+    if f.exists():
+        rep = {x["id"]: x for x in json.loads(f.read_text(encoding="utf-8")).get("sources", [])}
+    rows = []
+    for s in study.sources:
+        r = rep.get(s["id"])
+        info = (f"{r['chars']} chars · speakers {e(', '.join(r['speaker_labels']) or '—')}" if r else "<span class=mut>not prepared</span>")
+        warn = "".join(f"<div class='small bad'>! {e(w)}</div>" for w in (r or {}).get("warnings", []))
+        rows.append(f"<div class=card><b>{e(s['id'])}</b> <span class=tag>{e(s['kind'])}</span> {e(s['participant'])} "
+                    f"<span class='small mut'>{e(s['file'])} · {info}</span>{warn}</div>")
+    up = ("<form method=post action='/upload' enctype='multipart/form-data' class=card>"
+          f"<input type=hidden name=token value='{TOKEN}'>"
+          f"<label class=small>Files (Word, PDF, text, RTF…)<input type=file name=file multiple required accept='{ACCEPT}'></label>"
+          "<label class=small>Kind<select name=kind><option value=interview>interview</option>"
+          "<option value=observation>observation notes</option></select></label>"
+          "<label class=small>Participant (optional, e.g. Doctor 3 (Ortho))<input type=text name=participant></label>"
+          "<p><button class=primary>Upload, prepare and ingest</button></p></form>")
+    return f"<h2>Sources</h2>{''.join(rows) or '<p class=mut>None yet.</p>'}{up}"
+
+
+def _multipart(ctype: str, body: bytes) -> tuple[dict, list]:
+    from email.parser import BytesParser
+    from email.policy import HTTP
+
+    msg = BytesParser(policy=HTTP).parsebytes(b"Content-Type: " + ctype.encode() + b"\r\n\r\n" + body)
+    fields, files = {}, []
+    for part in msg.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        fn = part.get_filename()
+        data = part.get_payload(decode=True) or b""
+        if fn:
+            files.append((fn, data))
+        elif name:
+            fields.setdefault(name, []).append(data.decode("utf-8", "replace"))
+    return fields, files
+
+
+def _prep_and_ingest(root: Path):
+    def job(say):
+        from .driver import setup
+        from .prep import prepare
+
+        st = Study(root)
+        rep = prepare(st)
+        for x in rep["sources"]:
+            say(f"prepared {x['id']}: {x['chars']} chars, speakers {x['speaker_labels']}, redactions {x['redactions']}")
+            for w in x.get("warnings", []):
+                say(f"  ! {x['id']}: {w}")
+        setup(st, say)
+    return job
+
+
 def home(study: Study) -> str:
     from .driver import step_state
 
@@ -105,6 +164,7 @@ def home(study: Study) -> str:
          f"levels: {e(' › '.join(study.levels[k] for k in ('concept', 'theme', 'dimension')))}</p>"]
     if not runs and not (study.gos_root / "qls.toml").exists():
         b.append("<div class=card>Not set up yet. " + _form("/setup", {}, "Prepare and ingest sources", "primary") + "</div>")
+    b.append(_sources_html(study))
     b.append("<h2>Research questions</h2>")
     for rq in study.research_questions():
         mine = [r for r in runs if r == rq.id or r.startswith(rq.id + "-")]
@@ -301,7 +361,12 @@ def make_handler(root: Path):
         def do_POST(self):
             u = urlparse(self.path)
             n = int(self.headers.get("Content-Length") or 0)
-            form = parse_qs(self.rfile.read(n).decode("utf-8"), keep_blank_values=True)
+            ctype = self.headers.get("Content-Type") or ""
+            files = []
+            if ctype.startswith("multipart/form-data"):
+                form, files = _multipart(ctype, self.rfile.read(n))
+            else:
+                form = parse_qs(self.rfile.read(n).decode("utf-8"), keep_blank_values=True)
             f = {k: v[0] for k, v in form.items()}
             if f.get("token") != TOKEN:
                 return self._send(b"stale page: reload and try again", "text/plain", 403)
@@ -310,16 +375,22 @@ def make_handler(root: Path):
             back = f"/run/{quote(run)}" if run else "/"
             try:
                 if u.path == "/setup":
-                    def job(say):
-                        from .driver import setup
-                        from .prep import prepare
+                    JOBS.start("setup", "Prepare and ingest", _prep_and_ingest(root))
+                elif u.path == "/upload":
+                    from .prep import read_raw
 
-                        st = Study(root)
-                        rep = prepare(st)
-                        for x in rep["sources"]:
-                            say(f"prepared {x['id']}: redactions {x['redactions']}, speakers {x['speaker_labels']}")
-                        setup(st, say)
-                    JOBS.start("setup", "Prepare and ingest", job)
+                    if not files:
+                        raise StudyError("Choose at least one file.")
+                    added = []
+                    for fn, data in files:
+                        e_ = study.add_source(fn, data, f.get("kind", "interview"), f.get("participant", "") if len(files) == 1 else "")
+                        try:
+                            read_raw(study.path(e_["file"]))
+                        except Exception as exc:  # noqa: BLE001
+                            study.remove_source(e_["id"])
+                            raise StudyError(f"{fn}: {exc}") from exc
+                        added.append(e_["id"])
+                    JOBS.start("setup", "Prepare and ingest " + ", ".join(added), _prep_and_ingest(root))
                 elif u.path == "/create":
                     from .driver import create_run
 

@@ -253,3 +253,48 @@ def test_extra_research_question(study):
     assert rq.question.startswith("What do") and any(r.id == "rq-c" for r in st.research_questions())
     with pytest.raises(Exception):
         st.add_research_question("rq-c", "dup")
+
+
+def test_upload_messy_files(study):
+    """Uploads through the review page: utf-16 text with bold labels and timestamps, Q/A labels, and an
+    unknown interviewer name. Each ends up with an interviewer and an informant."""
+    import time
+
+    from grq import review
+    from grq.study import Study
+
+    st, _ = study
+    files = {
+        "Dr Rao interview.txt": "﻿**Interviewer:** How long here?\n[00:01:02] **Dr Rao:** Twenty years.\n"
+                                "**Interviewer:** And the EMR?\n[00:02:10] **Dr Rao:** It is slow, I dictate instead.\n",
+        "qa.md": "Q: What is your role?\nA: Surgeon at Lakeview.\nQ: Do you type?\nA: No, my assistant does.\n",
+        "ravi.txt": "Ravi: Why do you avoid it?\nMeena: It takes time.\nRavi: How so?\nMeena: Typing while talking is hard.\n"
+                    "Ravi: And patients?\nMeena: They feel ignored.\n",
+    }
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), review.make_handler(st.root))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        for name, text in files.items():
+            data = text.encode("utf-16") if name.startswith("Dr") else text.encode()
+            b = "----grqtest"
+            body = (f"--{b}\r\nContent-Disposition: form-data; name=\"token\"\r\n\r\n{review.TOKEN}\r\n"
+                    f"--{b}\r\nContent-Disposition: form-data; name=\"kind\"\r\n\r\ninterview\r\n"
+                    f"--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n"
+                    f"Content-Type: application/octet-stream\r\n\r\n").encode() + data + f"\r\n--{b}--\r\n".encode()
+            req = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/upload", data=body, method="POST",
+                                         headers={"Content-Type": f"multipart/form-data; boundary={b}"})
+            assert urllib.request.urlopen(req).status == 200
+            for _ in range(100):
+                if not review.JOBS.busy("setup"):
+                    break
+                time.sleep(0.1)
+            assert review.JOBS.items[-1]["state"] == "done", review.JOBS.items[-1]["log"]
+    finally:
+        srv.shutdown()
+    st2 = Study(st.root)
+    ids = {s["id"] for s in st2.sources}
+    assert {"Dr-Rao-interview", "qa", "ravi"} <= ids
+    for sid, informant in (("Dr-Rao-interview", "Dr Rao"), ("qa", "A"), ("ravi", "Meena")):
+        roles = {u["speaker"]: u["role"] for u in st2.project.ledger.source(sid)["units"] if u["kind"] == "turn"}
+        assert roles.get("Interviewer") == "interviewer" and roles.get(informant) == "informant", (sid, roles)
+    assert "Lakeview" not in (st2.prepared / "qa.txt").read_text()

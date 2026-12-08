@@ -144,6 +144,8 @@ def main(argv: list[str] | None = None) -> int:
             for s in rep["sources"]:
                 print(f"{s['id']}: {s['chars']} chars, speakers {s['speaker_labels'] or '-'}, "
                       f"redactions {s['redactions'] or '-'}, invisible chars removed {s['invisible_chars_removed']}")
+                for w in s.get("warnings", []):
+                    print(f"  ! {w}")
             if a.cmd == "setup":
                 from .driver import setup
 

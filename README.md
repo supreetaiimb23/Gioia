@@ -13,7 +13,7 @@ question, comparison, benchmarking against a published coding, exports, and a re
 
 ```mermaid
 flowchart LR
-    A[Transcripts<br/>.docx / .txt] --> B[Prep<br/>fix speakers, anonymise]
+    A[Transcripts<br/>Word · PDF · text · RTF] --> B[Prep<br/>fix speakers, anonymise]
     B --> C[GOS project]
     Q1[Research question 1] --> R1[Run 1]
     Q2[Research question 2] --> R2[Run 2]
@@ -111,6 +111,17 @@ Outputs go to `studies/<name>/out/`.
 | `RUN_report.html`, `RUN_site.html` | GOS's report and full interactive record of the run |
 | `compare_*.html` / `.xlsx` | Research questions compared on the same data |
 | `benchmark_RUN.html` | Run vs a published coding: shared quotes, meaning match, model priors |
+
+## Any document works
+
+Upload files on the review page (**Sources → Upload**) or list them in `study.yaml`. Accepted:
+`.docx`, `.pdf` (with a text layer), `.txt`/`.md` (any encoding), `.doc`, `.rtf`, `.odt`, `.html`.
+
+Speaker labels are found automatically: `Name:`, `**Name:**`, `[00:01:02] Name:`, `Q:`/`A:`, a label
+on its own line with a timestamp, and Word tables. Rare labels that look like typos of a common one
+(`Dictor` → `Doctor`) are merged. The interviewer is taken from `speakers.interviewer`, else a usual
+name (Me, Interviewer, Q, Researcher…), else whoever asks the most questions. Anything uncertain
+shows as a warning on the page and in `grq prep`, so you can fix `study.yaml` before coding.
 
 ## Good to know
 

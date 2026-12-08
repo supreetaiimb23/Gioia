@@ -66,7 +66,9 @@ class Study:
         self.model = self.cfg.get("model", "opus")
         self.calibration = int(self.cfg.get("calibration", 1))
         self.seed = int(self.cfg.get("seed", 1))
-        self.sources = self.cfg.get("sources") or []
+        self.sources = list(self.cfg.get("sources") or [])
+        if self.extra_sources_file.exists():
+            self.sources += yaml.safe_load(self.extra_sources_file.read_text(encoding="utf-8")) or []
         for s in self.sources:
             s.setdefault("kind", "interview")
             s.setdefault("participant", s["id"])
@@ -87,6 +89,40 @@ class Study:
         p = self.root / "out"
         p.mkdir(parents=True, exist_ok=True)
         return p
+
+    @property
+    def extra_sources_file(self) -> Path:
+        return self.root / "gos" / "grq" / "extra_sources.yaml"
+
+    def add_source(self, filename: str, data: bytes, kind: str = "interview", participant: str = "") -> dict:
+        """Save an uploaded file to raw/ and register it as a source (kept out of study.yaml)."""
+        if kind not in ("interview", "observation"):
+            raise StudyError(f"kind must be interview or observation, not {kind!r}")
+        name = Path(filename).name
+        stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(name).stem).strip("-")[:30] or "source"
+        ids = {s["id"] for s in self.sources}
+        sid, i = stem, 2
+        while sid in ids:
+            sid, i = f"{stem}-{i}", i + 1
+        raw = self.root / "raw"
+        raw.mkdir(exist_ok=True)
+        dest = raw / (sid + Path(name).suffix.lower())
+        dest.write_bytes(data)
+        entry = {"id": sid, "file": f"raw/{dest.name}", "kind": kind, "participant": participant.strip() or sid}
+        extra = (yaml.safe_load(self.extra_sources_file.read_text(encoding="utf-8")) or []) if self.extra_sources_file.exists() else []
+        self.extra_sources_file.parent.mkdir(parents=True, exist_ok=True)
+        self.extra_sources_file.write_text(yaml.safe_dump(extra + [entry], allow_unicode=True), encoding="utf-8")
+        self.sources.append(dict(entry))
+        return entry
+
+    def remove_source(self, sid: str) -> None:
+        """Undo add_source (only uploaded sources; study.yaml is never edited)."""
+        extra = yaml.safe_load(self.extra_sources_file.read_text(encoding="utf-8")) or []
+        gone = [x for x in extra if x["id"] == sid]
+        for x in gone:
+            self.path(x["file"]).unlink(missing_ok=True)
+        self.extra_sources_file.write_text(yaml.safe_dump([x for x in extra if x["id"] != sid], allow_unicode=True), encoding="utf-8")
+        self.sources = [x for x in self.sources if x["id"] != sid or not gone]
 
     def path(self, rel: str) -> Path:
         p = Path(rel)
