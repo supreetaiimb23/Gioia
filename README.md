@@ -41,8 +41,8 @@ You need Python 3.11+, Homebrew, and [Claude Code](https://claude.com/claude-cod
 (`claude`, then `/login`): GOS runs its agents through it.
 
 ```bash
-git clone --recurse-submodules https://github.com/supreetaiimb23/gioia-rq
-cd gioia-rq
+git clone --recurse-submodules https://github.com/supreetaiimb23/Gioia
+cd Gioia
 brew install typedb
 python3 -m venv .venv
 .venv/bin/pip install -e ./gioia-on-steroids -e "./gioia-rq[dev]"
