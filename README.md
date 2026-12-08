@@ -123,6 +123,23 @@ on its own line with a timestamp, and Word tables. Rare labels that look like ty
 name (Me, Interviewer, Q, Researcher…), else whoever asks the most questions. Anything uncertain
 shows as a warning on the page and in `grq prep`, so you can fix `study.yaml` before coding.
 
+## Deploy on Render
+
+The repository has a `Dockerfile` and a `render.yaml` Blueprint: one container runs TypeDB, Claude Code
+and the review page, with everything stored on a disk at `/data`.
+
+1. On Render: **New → Blueprint**, connect this repository.
+2. Fill in the two secrets it asks for:
+   - `GRQ_PASSWORD`: password for the page (the browser asks for it; any user name works).
+   - `ANTHROPIC_API_KEY`: from console.anthropic.com. The coding agents run on it; billed per use.
+3. Deploy. The service needs a paid instance (Starter) because of the disk.
+
+Then open the service URL, sign in, upload transcripts, add **Names to hide**, and ask a research
+question. The page will not start without `GRQ_PASSWORD`. Transcripts are stored on Render and the
+redacted text goes to Anthropic: check that your ethics approval allows both.
+
+On the server, `.doc` files are not read (save as `.docx`); `.rtf`, `.odt` and `.html` go through pandoc.
+
 ## Good to know
 
 - **Observation notes** (shadowing, field notes): add them with `kind: observation`. They can be cited

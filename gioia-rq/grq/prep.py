@@ -35,6 +35,7 @@ W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")
 PHONE = re.compile(r"(?<!\w)(?:\+?\d[\d \-]{8,}\d)(?!\w)")
 LABEL = re.compile(r"^(\s*)([A-Za-z][\w .'\-]{0,30}?)(\s*:\s*)", re.M)
+PANDOC = {".rtf": "rtf", ".odt": "odt", ".html": "html", ".htm": "html"}   # used where macOS textutil is missing
 TEXTUTIL = {".doc", ".rtf", ".rtfd", ".odt", ".html", ".htm", ".wordml", ".webarchive"}
 SUPPORTED = {".docx", ".pdf", ".txt", ".md", ".markdown"} | TEXTUTIL
 INTERVIEWER_NAMES = {"me", "interviewer", "int", "i", "q", "question", "researcher", "moderator", "facilitator",
@@ -110,6 +111,13 @@ def read_raw(path: Path) -> str:
         if r.returncode == 0:
             return read_bytes_text(r.stdout)
         raise StudyError(f"{path.name}: could not convert ({r.stderr.decode(errors='replace')[:200]}).")
+    if suf in TEXTUTIL and suf in PANDOC and shutil.which("pandoc"):
+        r = subprocess.run(["pandoc", "-f", PANDOC[suf], "-t", "plain", "--wrap=none", str(path)], capture_output=True)
+        if r.returncode == 0:
+            return read_bytes_text(r.stdout)
+        raise StudyError(f"{path.name}: could not convert ({r.stderr.decode(errors='replace')[:200]}).")
+    if suf in TEXTUTIL:
+        raise StudyError(f"{path.name}: this server cannot read {suf} files. Save it as .docx and upload that.")
     if suf == ".pages":
         raise StudyError(f"{path.name}: export Pages files to .docx (File > Export To > Word) and upload that.")
     raise StudyError(f"{path.name}: unsupported format. Use .docx, .pdf, .doc, .rtf, .odt, .txt or .md.")
@@ -248,7 +256,7 @@ def as_observations(text: str) -> str:
 
 def prepare_one(study: Study, s: dict) -> dict:
     sp = study.cfg.get("speakers") or {}
-    terms = {str(k): str(v) for k, v in (study.cfg.get("redact") or {}).items()}
+    terms = study.redact_terms
     raw = study.path(s["file"])
     if not raw.exists():
         raise StudyError(f"Source {s['id']}: file not found: {raw}")
@@ -289,7 +297,7 @@ def suggest_redactions(study: Study, top: int = 60) -> list[tuple[str, int, str]
     Only a list for the researcher to check; nothing is redacted automatically."""
     seen: Counter = Counter()
     example: dict[str, str] = {}
-    known = {k.lower() for k in (study.cfg.get("redact") or {})}
+    known = {k.lower() for k in study.redact_terms}
     pat = re.compile(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}(?:\s+(?:hospital|institute|clinic|college))?")
     for s in study.sources:
         text, _ = strip_invisible(read_raw(study.path(s["file"])))

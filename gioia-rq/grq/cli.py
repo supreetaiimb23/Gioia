@@ -15,7 +15,7 @@
     grq [-s STUDY] probe RUN                does the model know the paper; what does the brief alone predict
     grq [-s STUDY] benchmark RUN [--judge]  run vs the reference coding (study.yaml: reference)
     grq [-s STUDY] export RUN [--formats xlsx,svg,png,qdpx,html,site]
-    grq [-s STUDY] review [--port 8765]     local web page for the researcher
+    grq [-s STUDY] review [--port 8765] [--host 0.0.0.0]   web page for the researcher
 
 STUDY defaults to $GRQ_STUDY or the current folder. TypeDB must be running (see README).
 """
@@ -117,7 +117,8 @@ def main(argv: list[str] | None = None) -> int:
     x.add_argument("run")
     x.add_argument("--formats", default="xlsx,svg,png,qdpx,html,site")
     x = sub.add_parser("review")
-    x.add_argument("--port", type=int, default=8765)
+    x.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8765)))
+    x.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to serve publicly (needs GRQ_PASSWORD)")
     a = ap.parse_args(argv)
 
     try:
@@ -204,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
         elif a.cmd == "review":
             from .review import serve
 
-            serve(study.root, a.port)
+            serve(study.root, a.port, a.host)
     except StudyError as exc:
         print(f"grq: {exc}", file=sys.stderr)
         return 2

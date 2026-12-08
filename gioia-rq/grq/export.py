@@ -187,9 +187,12 @@ function run(argv) {
 def png(svg_path: Path, scale: float = 1.0) -> Path | None:
     """PNG (2x on a Retina Mac) through macOS's own SVG renderer (AppKit via osascript; no extra dependencies).
     Returns None where that is unavailable."""
-    if not shutil.which("osascript"):
-        return None
     dest = svg_path.with_suffix(".png")
+    if not shutil.which("osascript"):
+        if shutil.which("rsvg-convert"):   # Linux servers
+            r = subprocess.run(["rsvg-convert", "-z", str(2 * scale), "-b", "white", "-o", str(dest), str(svg_path)], capture_output=True)
+            return dest if r.returncode == 0 and dest.exists() else None
+        return None
     r = subprocess.run(["osascript", "-l", "JavaScript", "-e", SVG2PNG, str(svg_path.resolve()), str(dest.resolve()), str(scale)],
                        capture_output=True, text=True)
     return dest if r.returncode == 0 and dest.exists() else None

@@ -161,6 +161,20 @@ def _sources_html(study: Study) -> str:
             f"<div class=panel>{body}{up}</div>")
 
 
+def _redact_html(study: Study) -> str:
+    terms = study.redact_terms
+    chips = " ".join(f"<span class=chip>{e(k)} → {e(v)}</span>" for k, v in sorted(terms.items())) or \
+        "<span class=mut>None yet.</span>"
+    return ("<div class=sec-title><h2>Names to hide</h2><span class='small mut'>replaced before any text reaches the model</span></div>"
+            f"<div class=panel><div class=panel-body>{chips}</div>"
+            "<form method=post action='/redact' class=panel-body style='background:var(--sunken);border-top:1px solid var(--line)'>"
+            f"<input type=hidden name=token value='{TOKEN}'><div class=form-row>"
+            "<label style='margin-top:0'>Name in the transcripts<input type=text name=term required placeholder='e.g. City Hospital'></label>"
+            "<label style='margin-top:0'>Replace with<input type=text name=replacement placeholder='[Hospital A]'></label>"
+            "<div class=form-actions style='align-items:end;margin:0'><button class=primary>Hide and prepare again</button></div>"
+            "</div></form></div>")
+
+
 def home(study: Study) -> str:
     from .driver import step_state
 
@@ -223,6 +237,7 @@ def home(study: Study) -> str:
              "<label>Lens / sensitizing concepts (optional)<input type=text name=sensitizing_concepts placeholder='e.g. Bourdieu, sensemaking'></label>"
              "</div><div class=form-actions><button class=primary>Create run</button></div></form>")
     b.append(_sources_html(study))
+    b.append(_redact_html(study))
     b.append(_jobs_html())
     return _shell(study, study.name, "".join(b), "study")
 
@@ -415,8 +430,33 @@ def make_handler(root: Path):
         def _err(self, exc: Exception):
             self._send(page("Error", f"<h1>Error</h1><p class=bad>{e(str(exc))}</p><p><a href='javascript:history.back()'>Back</a></p>").encode(), code=400)
 
+        def _authorised(self) -> bool:
+            """HTTP Basic auth when GRQ_PASSWORD is set (any user name)."""
+            pw = os.environ.get("GRQ_PASSWORD")
+            if not pw:
+                return True
+            import base64
+            import hmac
+
+            h = self.headers.get("Authorization") or ""
+            try:
+                given = base64.b64decode(h[6:]).decode("utf-8").split(":", 1)[1] if h.startswith("Basic ") else ""
+            except Exception:  # noqa: BLE001
+                given = ""
+            if hmac.compare_digest(given.encode(), pw.encode()):
+                return True
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="Gioia Coding", charset="UTF-8"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return False
+
         def do_GET(self):
             u = urlparse(self.path)
+            if u.path == "/healthz":
+                return self._send(b"ok", "text/plain")
+            if not self._authorised():
+                return
             study = Study(root)
             try:
                 if u.path == "/":
@@ -446,6 +486,8 @@ def make_handler(root: Path):
 
         def do_POST(self):
             u = urlparse(self.path)
+            if not self._authorised():
+                return
             n = int(self.headers.get("Content-Length") or 0)
             ctype = self.headers.get("Content-Type") or ""
             files = []
@@ -462,6 +504,10 @@ def make_handler(root: Path):
             try:
                 if u.path == "/setup":
                     JOBS.start("setup", "Prepare and ingest", _prep_and_ingest(root))
+                elif u.path == "/redact":
+                    study.add_redaction(f.get("term", ""), f.get("replacement", ""))
+                    if study.sources:
+                        JOBS.start("setup", "Hide names and prepare again", _prep_and_ingest(root))
                 elif u.path == "/upload":
                     from .prep import read_raw
 
@@ -546,9 +592,11 @@ def make_handler(root: Path):
     return H
 
 
-def serve(root: Path, port: int = 8765) -> None:
-    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(root))
-    print(f"grq review: http://127.0.0.1:{port}/  (Ctrl-C to stop)")
+def serve(root: Path, port: int = 8765, host: str = "127.0.0.1") -> None:
+    if host not in ("127.0.0.1", "localhost", "::1") and not os.environ.get("GRQ_PASSWORD"):
+        raise StudyError("Set GRQ_PASSWORD before serving on a public address: the page has the transcripts and coding.")
+    srv = ThreadingHTTPServer((host, port), make_handler(root))
+    print(f"grq review: http://{host}:{port}/  (Ctrl-C to stop)", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

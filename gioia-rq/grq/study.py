@@ -115,6 +115,27 @@ class Study:
         self.sources.append(dict(entry))
         return entry
 
+    @property
+    def extra_redact_file(self) -> Path:
+        return self.root / "gos" / "grq" / "extra_redact.yaml"
+
+    @property
+    def redact_terms(self) -> dict[str, str]:
+        """study.yaml `redact` plus names added on the review page."""
+        terms = {str(k): str(v) for k, v in (self.cfg.get("redact") or {}).items()}
+        if self.extra_redact_file.exists():
+            terms.update({str(k): str(v) for k, v in (yaml.safe_load(self.extra_redact_file.read_text(encoding="utf-8")) or {}).items()})
+        return terms
+
+    def add_redaction(self, term: str, replacement: str) -> None:
+        term = term.strip()
+        if len(term) < 2:
+            raise StudyError("Name to hide must be at least 2 characters.")
+        extra = (yaml.safe_load(self.extra_redact_file.read_text(encoding="utf-8")) or {}) if self.extra_redact_file.exists() else {}
+        extra[term] = replacement.strip() or "[redacted]"
+        self.extra_redact_file.parent.mkdir(parents=True, exist_ok=True)
+        self.extra_redact_file.write_text(yaml.safe_dump(extra, allow_unicode=True), encoding="utf-8")
+
     def remove_source(self, sid: str) -> None:
         """Undo add_source (only uploaded sources; study.yaml is never edited)."""
         extra = yaml.safe_load(self.extra_sources_file.read_text(encoding="utf-8")) or []
