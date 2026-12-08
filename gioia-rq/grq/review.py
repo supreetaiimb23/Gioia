@@ -60,26 +60,57 @@ class Jobs:
 JOBS = Jobs()
 
 
+STAGES = [("calibrate", "Calibrate"), ("first_order", "1st-order"), ("themes", "Themes"),
+          ("dimensions", "Dimensions"), ("revise", "Revise")]
+STATUS_LOZ = {"open": "info", "waiting": "warn", "closed": "ok", "running": "warn", "done": "ok", "failed": "bad"}
+
+
+def _hidden(fields: dict) -> str:
+    return "".join(f"<input type=hidden name={k} value='{e(str(v))}'>" for k, v in {**fields, "token": TOKEN}.items())
+
+
 def _form(action: str, fields: dict, button: str, cls: str = "", extra: str = "") -> str:
-    hidden = "".join(f"<input type=hidden name={k} value='{e(str(v))}'>" for k, v in {**fields, "token": TOKEN}.items())
-    return (f"<form method=post action='{action}' style='display:inline'>{hidden}{extra}"
+    return (f"<form method=post action='{action}' style='display:inline'>{_hidden(fields)}{extra}"
             f"<button class='{cls}'>{e(button)}</button></form>")
 
 
 def _reason_form(action: str, fields: dict, button: str, placeholder: str = "reason") -> str:
-    hidden = "".join(f"<input type=hidden name={k} value='{e(str(v))}'>" for k, v in {**fields, "token": TOKEN}.items())
-    return (f"<details style='display:inline-block'><summary class='btn small'>{e(button)}</summary>"
-            f"<form method=post action='{action}' class=card>{hidden}<input type=text name=reason placeholder='{e(placeholder)}' required>"
-            f"<button>{e(button)}</button></form></details>")
+    return (f"<details style='display:inline-block'><summary class='btn outline'>{e(button)}</summary>"
+            f"<form method=post action='{action}' class=pop>{_hidden(fields)}"
+            f"<label>Reason (kept in the run's log)<input type=text name=reason placeholder='{e(placeholder)}' required></label>"
+            f"<div class=form-actions><button class=primary>{e(button)}</button></div></form></details>")
 
 
 def _revise_form(fields: dict, label: str, desc: str) -> str:
-    hidden = "".join(f"<input type=hidden name={k} value='{e(str(v))}'>" for k, v in {**fields, "token": TOKEN}.items())
-    return (f"<details style='display:inline-block'><summary class='btn small'>Revise</summary>"
-            f"<form method=post action='/revise' class=card>{hidden}"
-            f"<label class=small>Label<input type=text name=label value='{e(label)}'></label>"
-            f"<label class=small>Description<textarea name=description rows=2>{e(desc)}</textarea></label>"
-            f"<input type=text name=reason placeholder='why (required)' required><button>Save</button></form></details>")
+    return (f"<details style='display:inline-block'><summary class='btn outline'>Revise</summary>"
+            f"<form method=post action='/revise' class=pop>{_hidden(fields)}"
+            f"<label>Label<input type=text name=label value='{e(label)}'></label>"
+            f"<label>Description<textarea name=description rows=2>{e(desc)}</textarea></label>"
+            f"<label>Why (required)<input type=text name=reason required></label>"
+            f"<div class=form-actions><button class=primary>Save</button></div></form></details>")
+
+
+def _loz(text: str, kind: str = "") -> str:
+    return f"<span class='loz {kind}'>{e(text)}</span>"
+
+
+def _steps(stage: str | None, done: list, mini: bool = False) -> str:
+    ids = [s for s, _ in STAGES]
+    cur = ids.index(stage) if stage in ids else -1
+    out = []
+    for i, (sid, label) in enumerate(STAGES):
+        cls = "done" if i < cur or sid in done else ("now" if i == cur else "")
+        out.append(f"<div class='step {cls}'><span>{e(label)}</span></div>")
+    return f"<div class='steps{' mini' if mini else ''}'>{''.join(out)}</div>"
+
+
+def _shell(study: Study, title: str, body: str, active: str = "") -> str:
+    tabs = "".join(f"<a href='{h}'{' aria-current=page' if active == k else ''}>{e(t)}</a>"
+                   for k, h, t in (("study", "/", "Study"), ("compare", "/compare", "Compare")))
+    top = (f"<header class=topbar><a class=brand href='/'><span class=mark>G</span>"
+           f"<span class=brand-title><b>Gioia RQ</b><span>{e(study.name)}</span></span></a>"
+           f"<nav class=tabs-top>{tabs}</nav></header>")
+    return page(title, body, top=top)
 
 
 def _jobs_html(key: str | None = None) -> str:
@@ -88,12 +119,12 @@ def _jobs_html(key: str | None = None) -> str:
         return ""
     rows = []
     for j in reversed(items):
-        cls = {"running": "warn", "done": "ok", "failed": "bad"}[j["state"]]
-        rows.append(f"<details {'open' if j['state'] == 'running' else ''} class=card><summary><b class={cls}>{e(j['state'])}</b> "
-                    f"{e(j['title'])} <span class='small mut'>{e(j['started'])}–{e(j['ended'] or '')}</span></summary>"
-                    f"<pre class=small style='white-space:pre-wrap'>{e(chr(10).join(j['log'][-40:]))}</pre></details>")
+        rows.append(f"<details {'open' if j['state'] == 'running' else ''} class=row style='display:block'><summary>"
+                    f"{_loz(j['state'], STATUS_LOZ[j['state']])} <b>{e(j['title'])}</b> "
+                    f"<span class='small mut'>{e(j['started'])}{' – ' + e(j['ended']) if j['ended'] else ''}</span></summary>"
+                    f"<pre>{e(chr(10).join(j['log'][-40:]))}</pre></details>")
     refresh = "<meta http-equiv=refresh content=10>" if any(j["state"] == "running" for j in items) else ""
-    return refresh + "<h2>Jobs</h2>" + "".join(rows)
+    return (refresh + "<div class=sec-title><h2>Activity</h2></div><div class=panel>" + "".join(rows) + "</div>")
 
 
 ACCEPT = ".docx,.doc,.txt,.md,.pdf,.rtf,.odt,.html,.htm"
@@ -109,18 +140,223 @@ def _sources_html(study: Study) -> str:
     rows = []
     for s in study.sources:
         r = rep.get(s["id"])
-        info = (f"{r['chars']} chars · speakers {e(', '.join(r['speaker_labels']) or '—')}" if r else "<span class=mut>not prepared</span>")
-        warn = "".join(f"<div class='small bad'>! {e(w)}</div>" for w in (r or {}).get("warnings", []))
-        rows.append(f"<div class=card><b>{e(s['id'])}</b> <span class=tag>{e(s['kind'])}</span> {e(s['participant'])} "
-                    f"<span class='small mut'>{e(s['file'])} · {info}</span>{warn}</div>")
-    up = ("<form method=post action='/upload' enctype='multipart/form-data' class=card>"
-          f"<input type=hidden name=token value='{TOKEN}'>"
-          f"<label class=small>Files (Word, PDF, text, RTF…)<input type=file name=file multiple required accept='{ACCEPT}'></label>"
-          "<label class=small>Kind<select name=kind><option value=interview>interview</option>"
-          "<option value=observation>observation notes</option></select></label>"
-          "<label class=small>Participant (optional, e.g. Doctor 3 (Ortho))<input type=text name=participant></label>"
-          "<p><button class=primary>Upload, prepare and ingest</button></p></form>")
-    return f"<h2>Sources</h2>{''.join(rows) or '<p class=mut>None yet.</p>'}{up}"
+        obs = s["kind"] == "observation"
+        info = (f"{r['chars']:,} characters · speakers {e(', '.join(r['speaker_labels']) or '—')}" if r else "not prepared yet")
+        warn = "".join(f"<div class='callout warning small'>{e(w)}</div>" for w in (r or {}).get("warnings", []))
+        rows.append(f"<div class=row><span class='icon{' obs' if obs else ''}'>{e(s['id'][:3].upper())}</span>"
+                    f"<div class=grow><b>{e(s['participant'])}</b> {_loz(s['kind'], 'disc' if obs else '')}"
+                    f"<div class='small mut'>{e(s['id'])} · {e(s['file'])} · {info}</div>{warn}</div></div>")
+    up = ("<form method=post action='/upload' enctype='multipart/form-data' class=panel-body style='background:var(--sunken)'>"
+          f"<input type=hidden name=token value='{TOKEN}'><div class=form-row>"
+          f"<label>Files: Word, PDF, text, RTF<input type=file name=file multiple required accept='{ACCEPT}'></label>"
+          "<label>Kind<select name=kind><option value=interview>Interview</option>"
+          "<option value=observation>Observation notes</option></select></label>"
+          "<label>Participant (optional)<input type=text name=participant placeholder='e.g. Doctor 3 (Ortho)'></label></div>"
+          "<div class=form-actions><button class=primary>Upload and prepare</button></div></form>")
+    body = "".join(rows) or "<div class=empty>No transcripts yet. Upload the first one below.</div>"
+    return (f"<div class=sec-title><h2>Transcripts</h2><span class='small mut'>{len(study.sources)} total</span></div>"
+            f"<div class=panel>{body}{up}</div>")
+
+
+def home(study: Study) -> str:
+    from .driver import step_state
+
+    ready = (study.gos_root / "qls.toml").exists()
+    runs = {r["id"]: r for r in study.runs()} if ready else {}
+    rqs = study.research_questions()
+    L = study.levels
+    b = [f"<div class=head><div><h1>{e(study.name)}</h1>"
+         f"<p class=sub>Gioia coding driven by your research question. Same transcripts, a different question, a different structure.</p>"
+         f"<div class=meta><span class=chip>model {e(study.model)}</span><span class=chip>"
+         f"{e(L['concept'])} › {e(L['theme'])} › {e(L['dimension'])}</span></div></div>"
+         f"<div class=actions><a class='btn outline' href='/compare'>Compare questions</a></div></div>",
+         "<div class=stats>"
+         f"<div class=stat><b>{len(study.sources)}</b><span>transcripts</span></div>"
+         f"<div class=stat><b>{len(rqs)}</b><span>research questions</span></div>"
+         f"<div class=stat><b>{len(runs)}</b><span>runs</span></div>"
+         f"<div class=stat><b>{sum(1 for r in runs.values() if r.get('status') == 'waiting')}</b><span>waiting for you</span></div></div>"]
+    if not ready:
+        b.append("<div class='callout brand'><b>Not set up yet.</b> Prepare the transcripts and load them before the first run. "
+                 + _form("/setup", {}, "Prepare and load transcripts", "primary") + "</div>")
+
+    b.append("<div class=sec-title><h2>Research questions</h2></div>")
+    for rq in rqs:
+        mine = [r for r in runs if r == rq.id or r.startswith(rq.id + "-")]
+        rows = []
+        for rid in mine:
+            try:
+                s = study.session(rid)
+                stt = s.status()
+                st = step_state(study, rid)
+                cnt = stt["objects"]
+                stage = stt["stage"]["id"] if stt.get("stage") else None
+                rows.append(
+                    f"<div class=row><div style='min-width:150px'><a href='/run/{quote(rid)}'><b>{e(rid)}</b></a><div>"
+                    f"{_loz(stt['status'], STATUS_LOZ.get(stt['status'], ''))}</div></div>"
+                    f"<div class=grow>{_steps(stage, st['done'], mini=True)}</div>"
+                    f"<div class='small mut' style='min-width:170px;text-align:right'>{cnt.get('dimension', 0)} dimensions · "
+                    f"{cnt.get('theme', 0)} themes<br>{cnt.get('concept', 0)} concepts · {cnt.get('quote', 0)} quotes</div>"
+                    f"<a class='btn outline sm' href='/run/{quote(rid)}'>Open</a></div>")
+            except Exception as exc:  # noqa: BLE001
+                rows.append(f"<div class=row><b>{e(rid)}</b> <span class=bad>{e(str(exc))}</span></div>")
+        sens = rq.sensitizing_concepts or study.base_context.get("sensitizing_concepts", "")
+        create = _form("/create", {"rq": rq.id}, "Start a run" if not mine else "Another run (reliability check)",
+                       "primary sm" if not mine else "outline sm") if ready else ""
+        b.append(f"<div class=panel><div class=panel-body style='padding-bottom:12px'>"
+                 f"<div style='display:flex;gap:12px;justify-content:space-between;align-items:flex-start'>"
+                 f"<div>{_loz(rq.id, 'brand')}<h3 style='font-size:16px;margin:8px 0 4px'>{e(rq.question)}</h3>"
+                 f"{f'<p class=small><span class=mut>Lens:</span> {e(sens)}</p>' if sens else ''}</div>"
+                 f"<div class=actions>{create}</div></div></div>"
+                 f"{''.join(rows) if rows else ''}</div>")
+
+    b.append("<div class=sec-title><h2>Ask a new research question</h2></div>"
+             "<form method=post action='/ask' class=card>"
+             f"<input type=hidden name=token value='{TOKEN}'>"
+             "<label style='margin-top:0'>Research question<textarea name=question rows=2 required "
+             "placeholder='e.g. How do junior doctors use the EMR to negotiate with seniors?'></textarea></label>"
+             "<div class=form-row>"
+             "<label>Short name<input type=text name=rq required pattern='[A-Za-z0-9_-]{1,40}' placeholder='rq-juniors'></label>"
+             "<label>Stance (optional)<input type=text name=stance placeholder='Who is asking, from which view'></label>"
+             "<label>Lens / sensitizing concepts (optional)<input type=text name=sensitizing_concepts placeholder='e.g. Bourdieu, sensemaking'></label>"
+             "</div><div class=form-actions><button class=primary>Create run</button></div></form>")
+    b.append(_sources_html(study))
+    b.append(_jobs_html())
+    return _shell(study, study.name, "".join(b), "study")
+
+
+def run_page(study: Study, run: str) -> str:
+    from .driver import step_state
+    from .extract import load
+
+    s = study.session(run)
+    stt = s.status()
+    r = s.run
+    L = study.levels
+    stage = stt["stage"]["id"] if stt.get("stage") else None
+    st_done = step_state(study, run)["done"]
+    done = stage in st_done
+    cnt = stt["objects"]
+
+    acts = []
+    if r["status"] == "waiting":
+        acts.append(_form("/resume", {"run": run}, "Resume the agent", "primary"))
+    else:
+        label = "Next stage" if done else f"Run stage: {dict(STAGES).get(stage, stage)}"
+        acts.append(_form("/step", {"run": run}, label, "primary"))
+        acts.append(_form("/auto", {"run": run}, "Run all (approve all)", "outline"))
+    acts.append(_form("/export", {"run": run}, "Export", "outline"))
+    b = [f"<div class=crumbs><a href='/'>{e(study.name)}</a> / {e(run)}</div>",
+         f"<div class=head><div><h1>{e(r['intent'].get('research_question', ''))}</h1>"
+         f"<div class=meta>{_loz(run, 'brand')}{_loz(r['status'], STATUS_LOZ.get(r['status'], ''))}"
+         f"<span>{e(stt['stage']['title'] if stt.get('stage') else '')}{' · done, review then continue' if done else ''}</span></div></div>"
+         f"<div class=actions>{''.join(acts)}</div></div>",
+         f"<div class=card>{_steps(stage, st_done)}</div>",
+         "<div class=stats>" + "".join(f"<div class=stat><b>{cnt.get(k, 0)}</b><span>{e(n)}</span></div>" for k, n in (
+             ("dimension", plural(L["dimension"]).lower()), ("theme", plural(L["theme"]).lower()),
+             ("concept", plural(L["concept"]).lower()), ("quote", "quotes"))) + "</div>"]
+
+    tools = [f"<a class='btn outline sm' href='/file/{quote(run)}/report'>GOS report</a>"]
+    if study.cfg.get("reference"):
+        tools.append(_form("/benchmark", {"run": run}, "Benchmark vs paper", "outline sm"))
+        tools.append(_form("/benchmark", {"run": run, "judge": "1"}, "Benchmark + judged match", "outline sm"))
+        tools.append(_form("/probe", {"run": run}, "Probe model priors", "outline sm"))
+    outs = sorted((study.out / run).glob("*")) if (study.out / run).exists() else []
+    outs += sorted(study.out.glob(f"benchmark_{run}.html"))
+    files = " ".join(f"<a class=chip href='/out/{quote(str(p.relative_to(study.out)))}'>{e(p.name)}</a>" for p in outs)
+    b.append(f"<div class=panel><div class=panel-head>Outputs and checks<div class=actions>{' '.join(tools)}</div></div>"
+             f"<div class=panel-body>{files or '<span class=mut>Nothing exported yet. Export makes Excel, the figure, a MAXQDA project and the report.</span>'}</div></div>")
+    b.append(_jobs_html(run))
+
+    evs = s.L.events(run)
+    last = max([x["seq"] for x in evs if x["action"] in ("resume", "setup", "stage")] or [0])
+    cps = [x for x in evs if x["action"] == "checkpoint" and x["seq"] > last]
+    if cps or r["status"] == "waiting":
+        b.append("<div class=sec-title><h2>The agent is asking</h2></div>")
+        for c in cps:
+            qs = "".join(f"<li>{e(q)}</li>" for q in c["params"].get("questions") or [])
+            b.append(f"<div class='callout warning' style='color:var(--fg)'><b>{e(c['params']['summary'])}</b><ul>{qs}</ul></div>")
+        b.append("<form method=post action='/answer' class=card>"
+                 f"<input type=hidden name=token value='{TOKEN}'><input type=hidden name=run value='{e(run)}'>"
+                 "<label style='margin-top:0'>Your answer or direction<textarea name=text rows=3 required></textarea></label>"
+                 "<div class=form-actions><button class=primary>Send answer</button></div></form>")
+
+    props = [x for x in s.codebook()["entries"] if x["status"] == "proposed"]
+    if props:
+        b.append(f"<div class=sec-title><h2>Codebook proposals</h2><span class='small mut'>{len(props)} to review</span></div>")
+        rows = [[f"<span class=id>{e(x['id'])}</span><b>{e(x['label'])}</b>", e(x.get("definition") or ""),
+                 e(" / ".join(v for v in (x.get("use_when"), x.get("not_when")) if v)),
+                 _form("/approve", {"run": run, "id": x["id"]}, "Approve", "primary sm") + " " + _reason_form("/reject", {"run": run, "id": x["id"]}, "Reject")]
+                for x in props]
+        b.append("<div class=panel>" + table(["Proposal", "Definition", "Use when / not when", ""], rows) + "</div>")
+
+    unc = [m for m in s.memos()["memos"] if m["kind"] in ("uncertainty", "negative-case")]
+    if unc:
+        b.append(f"<div class=sec-title><h2>Uncertainty and negative cases</h2><span class='small mut'>{len(unc)}</span></div><div class=panel>" + "".join(
+            f"<div class=row><div class=grow>{_loz(m['kind'], 'warn')} <span class='small mut'>about {e(', '.join(m['about']))}</span>"
+            f"<p class=small style='margin-top:4px'>{e(m['text'])}</p></div></div>" for m in unc) + "</div>")
+
+    st = load(study, run)
+    quotes: dict[str, list] = {}
+    for row in st.rows:
+        quotes.setdefault(row.concept_id, []).append(row)
+
+    def edit(n):
+        return (f"<div class=actions style='margin-top:8px'>{_revise_form({'run': run, 'id': n['id']}, n.get('label') or '', n.get('description') or '')}"
+                f"{_reason_form('/reject', {'run': run, 'id': n['id']}, 'Reject')}</div>")
+
+    def concept(c):
+        qs = "".join(f"<blockquote class=q>“{e(q.text)}”<div class='small mut' style='margin-top:4px'>{e(q.participant)} · {e(q.segment)}"
+                     f"{' · ' + e(q.reason) if q.reason else ''}</div></blockquote>" for q in quotes.get(c["id"], []))
+        n = len(quotes.get(c["id"], []))
+        return (f"<details class=concept><summary><span class=id>{e(c['id'])}</span><b class=c>{e(c.get('label') or '')}</b> "
+                f"<span class=chip>{n} quote{'s' if n != 1 else ''}</span></summary>"
+                f"<p class='small mut' style='margin-top:6px'>{e(c.get('description') or '')}</p>{qs}{edit(c)}</details>")
+
+    def group(n, level, kids_html):
+        ans = "".join(f"<div class='callout brand small'><b>Answers the question:</b> {e(a)}</div>" for a in n.get("answers") or [])
+        name = L["dimension"] if level == "dim" else L["theme"]
+        return (f"<div class='card lvl{' theme' if level == 'theme' else ''}'>"
+                f"<div class='small mut' style='text-transform:uppercase;letter-spacing:.04em;font-weight:700;font-size:11px'>{e(name)}</div>"
+                f"<div style='font-size:{16 if level == 'dim' else 15}px'><span class=id>{e(n['id'])}</span>"
+                f"<b class={'d' if level == 'dim' else 't'}>{e(n.get('label') or '')}</b></div>"
+                f"<p class='small mut' style='margin-top:4px'>{e(n.get('description') or '')}</p>{ans}{edit(n)}{kids_html}</div>")
+
+    b.append(f"<div class=sec-title><h2>Data structure</h2><span class='small mut'>{e(L['dimension'])} › {e(L['theme'])} › "
+             f"{e(L['concept'])} · open a {e(L['concept'].lower())} to see its quotes</span></div>")
+    if not st.tree and not st.unplaced.get("theme") and not st.unplaced.get("concept"):
+        b.append("<div class='card empty'>Nothing coded yet. Click <b>Run stage</b> to start.</div>")
+    for d in st.tree:
+        b.append(group(d, "dim", "".join(group(t, "theme", "".join(concept(c) for c in t.get("children", []))) for t in d.get("children", []))))
+    for t in st.unplaced.get("theme", []):
+        b.append(group(t, "theme", "".join(concept(c) for c in t.get("children", []))))
+    loose = st.unplaced.get("concept", [])
+    if loose:
+        b.append(f"<h3>{e(plural(L['concept']))} not yet in a {e(L['theme'].lower())} ({len(loose)})</h3>" + "".join(concept(c) for c in loose))
+    return _shell(study, f"Run {run}", "".join(b), "study")
+
+
+def compare_page(study: Study, params: dict) -> str:
+    runs = study.runs() if (study.gos_root / "qls.toml").exists() else []
+    chosen = params.get("run", [])
+    boxes = "".join(
+        f"<label class=row style='margin:0;font-weight:400;font-size:14px;cursor:pointer'><input type=checkbox name=run value='{e(r['id'])}' "
+        f"{'checked' if r['id'] in chosen else ''}><span class=grow><b>{e(r['id'])}</b> "
+        f"<span class=mut>{e((r.get('intent') or {}).get('research_question', ''))}</span></span></label>" for r in runs)
+    b = [f"<div class=head><div><h1>Compare research questions</h1>"
+         "<p class=sub>Pick two or more runs on the same transcripts: which passages each question made relevant, "
+         "the structures side by side, and the same quote coded differently.</p></div></div>",
+         f"<form method=post action='/compare' class=panel><input type=hidden name=token value='{TOKEN}'>"
+         f"{boxes or '<div class=empty>No runs yet.</div>'}"
+         "<div class=panel-body style='background:var(--sunken)'><div class=form-actions style='margin:0'>"
+         "<button class=primary>Compare selected</button></div></div></form>"]
+    made = sorted(study.out.glob("compare_*.html"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if made:
+        b.append("<div class=sec-title><h2>Comparisons</h2></div><div class=panel>" + "".join(
+            f"<div class=row><span class=grow><a href='/out/{quote(p.name)}'><b>{e(p.stem.replace('compare_', '').replace('_vs_', ' vs '))}</b></a></span>"
+            f"<a class='btn outline sm' href='/out/{quote(p.name)}'>Open</a>"
+            f"<a class='btn outline sm' href='/out/{quote(p.with_suffix('.xlsx').name)}'>Excel</a></div>" for p in made) + "</div>")
+    b.append(_jobs_html("compare"))
+    return _shell(study, "Compare", "".join(b), "compare")
 
 
 def _multipart(ctype: str, body: bytes) -> tuple[dict, list]:
@@ -153,162 +389,6 @@ def _prep_and_ingest(root: Path):
                 say(f"  ! {x['id']}: {w}")
         setup(st, say)
     return job
-
-
-def home(study: Study) -> str:
-    from .driver import step_state
-
-    runs = {r["id"]: r for r in study.runs()} if (study.gos_root / "qls.toml").exists() else {}
-    nav = "<nav class=small><a href='/'>Study</a><a href='/compare'>Compare</a></nav>"
-    b = [nav, f"<h1>{e(study.name)}</h1><p class=mut>{len(study.sources)} sources · model {e(study.model)} · "
-         f"levels: {e(' › '.join(study.levels[k] for k in ('concept', 'theme', 'dimension')))}</p>"]
-    if not runs and not (study.gos_root / "qls.toml").exists():
-        b.append("<div class=card>Not set up yet. " + _form("/setup", {}, "Prepare and ingest sources", "primary") + "</div>")
-    b.append(_sources_html(study))
-    b.append("<h2>Research questions</h2>")
-    for rq in study.research_questions():
-        mine = [r for r in runs if r == rq.id or r.startswith(rq.id + "-")]
-        cards = []
-        for rid in mine:
-            try:
-                s = study.session(rid)
-                stt = s.status()
-                st = step_state(study, rid)
-                cnt = stt["objects"]
-                stage = stt["stage"]["id"] if stt.get("stage") else "—"
-                cards.append(
-                    f"<div class=card><a href='/run/{quote(rid)}'><b>{e(rid)}</b></a> <span class=tag>{e(stt['status'])}</span> "
-                    f"<span class=tag>stage {e(stage)}{' ✓' if stage in st['done'] else ''}</span> "
-                    f"<span class='small mut'>{cnt.get('dimension', 0)} dim · {cnt.get('theme', 0)} themes · "
-                    f"{cnt.get('concept', 0)} concepts · {cnt.get('quote', 0)} quotes</span></div>")
-            except Exception as exc:  # noqa: BLE001
-                cards.append(f"<div class=card><b>{e(rid)}</b> <span class=bad>{e(str(exc))}</span></div>")
-        actions = _form("/create", {"rq": rq.id}, "Create run" if not mine else "Create another run (reliability)")
-        b.append(f"<div class=card><span class=tag>{e(rq.id)}</span> <b>{e(rq.question)}</b>"
-                 f"<p class='small mut'>{e(rq.sensitizing_concepts or study.base_context.get('sensitizing_concepts', ''))}</p>"
-                 f"{''.join(cards)}<p>{actions}</p></div>")
-    b.append("<h2>Ask a new research question</h2><form method=post action='/ask' class=card>"
-             f"<input type=hidden name=token value='{TOKEN}'>"
-             "<label class=small>Short id (letters, digits, -)<input type=text name=rq required pattern='[A-Za-z0-9_-]{1,40}'></label>"
-             "<label class=small>Research question<textarea name=question rows=2 required></textarea></label>"
-             "<label class=small>Stance (optional)<input type=text name=stance></label>"
-             "<label class=small>Sensitizing concepts (optional)<input type=text name=sensitizing_concepts></label>"
-             "<p><button class=primary>Create run for this question</button></p></form>")
-    b.append(_jobs_html())
-    return page(f"{study.name}", "".join(b))
-
-
-def run_page(study: Study, run: str) -> str:
-    from .driver import step_state
-    from .extract import load
-
-    s = study.session(run)
-    stt = s.status()
-    r = s.run
-    L = study.levels
-    stage = stt["stage"]["id"] if stt.get("stage") else None
-    done = stage in step_state(study, run)["done"]
-    nav = f"<nav class=small><a href='/'>Study</a><a href='/compare'>Compare</a><a href='/file/{quote(run)}/report'>qls report</a></nav>"
-    b = [nav, f"<h1>Run {e(run)}</h1><p><b>{e(r['intent'].get('research_question', ''))}</b></p>",
-         f"<p><span class=tag>{e(r['status'])}</span> <span class=tag>stage {e(str(stage))}: "
-         f"{e(stt['stage']['title'] if stt.get('stage') else '')}{' (done, awaiting your review)' if done else ''}</span> "
-         f"<span class='small mut'>{', '.join(f'{k} {v}' for k, v in stt['objects'].items())}</span></p>"]
-
-    acts = []
-    if r["status"] == "waiting":
-        acts.append(_form("/resume", {"run": run}, "Resume (let the agent continue)", "primary"))
-    else:
-        label = "Move to next stage and run it" if done else f"Run stage '{stage}'"
-        acts.append(_form("/step", {"run": run}, label, "primary"))
-        acts.append(_form("/auto", {"run": run}, "Run all remaining stages automatically (approve all)"))
-    acts.append(_form("/export", {"run": run}, "Export (Excel, figure, MAXQDA, report)"))
-    if study.cfg.get("reference"):
-        acts.append(_form("/benchmark", {"run": run}, "Benchmark vs paper"))
-        acts.append(_form("/benchmark", {"run": run, "judge": "1"}, "Benchmark + judged match"))
-        acts.append(_form("/probe", {"run": run}, "Probe model priors"))
-    b.append("<p>" + " ".join(acts) + "</p>")
-    outs = sorted((study.out / run).glob("*")) if (study.out / run).exists() else []
-    outs += sorted(study.out.glob(f"benchmark_{run}.html"))
-    if outs:
-        b.append("<p class=small>Outputs: " + " · ".join(f"<a href='/out/{quote(str(p.relative_to(study.out)))}'>{e(p.name)}</a>" for p in outs) + "</p>")
-    b.append(_jobs_html(run))
-
-    evs = s.L.events(run)
-    last = max([x["seq"] for x in evs if x["action"] in ("resume", "setup", "stage")] or [0])
-    cps = [x for x in evs if x["action"] == "checkpoint" and x["seq"] > last]
-    if cps or r["status"] == "waiting":
-        b.append("<h2>Checkpoint</h2>")
-        for c in cps:
-            qs = "".join(f"<li>{e(q)}</li>" for q in c["params"].get("questions") or [])
-            b.append(f"<div class=card><b>#{c['seq']} {e(c['actor'])}</b>: {e(c['params']['summary'])}<ul>{qs}</ul></div>")
-        b.append("<form method=post action='/answer' class=card>"
-                 f"<input type=hidden name=token value='{TOKEN}'><input type=hidden name=run value='{e(run)}'>"
-                 "<label class=small>Answer the questions or give direction (the agent reads it with feedback())"
-                 "<textarea name=text rows=3 required></textarea></label><button>Send answer</button></form>")
-
-    props = [x for x in s.codebook()["entries"] if x["status"] == "proposed"]
-    if props:
-        b.append("<h2>Codebook proposals</h2>")
-        rows = [[f"<b>{e(x['id'])}</b> {e(x['label'])}", e(x.get("definition") or ""),
-                 e(" / ".join(v for v in (x.get("use_when"), x.get("not_when")) if v)),
-                 _form("/approve", {"run": run, "id": x["id"]}, "Approve") + " " + _reason_form("/reject", {"run": run, "id": x["id"]}, "Reject")]
-                for x in props]
-        b.append(table(["Proposal", "Definition", "Use when / not when", ""], rows))
-
-    unc = [m for m in s.memos()["memos"] if m["kind"] in ("uncertainty", "negative-case")]
-    if unc:
-        b.append(f"<h2>Uncertainty and negative cases ({len(unc)})</h2><ul>" + "".join(
-            f"<li><b>{e(m['id'])}</b> <span class='small mut'>{e(m['kind'])} · about {e(', '.join(m['about']))}</span><br>{e(m['text'])}</li>"
-            for m in unc) + "</ul>")
-
-    st = load(study, run)
-    quotes: dict[str, list] = {}
-    for row in st.rows:
-        quotes.setdefault(row.concept_id, []).append(row)
-
-    def concept(c):
-        qs = "".join(f"<blockquote class=q>“{e(q.text)}”<br><span class='small mut'>{e(q.participant)} · {e(q.segment)} · {e(q.reason)}</span></blockquote>"
-                     for q in quotes.get(c["id"], []))
-        return (f"<details class=card><summary><span class=c><b>{e(c['id'])}</b> {e(c.get('label') or '')}</span> "
-                f"<span class='small mut'>{len(quotes.get(c['id'], []))} quotes</span></summary>"
-                f"<p class='small mut'>{e(c.get('description') or '')}</p>{qs}"
-                f"<p>{_revise_form({'run': run, 'id': c['id']}, c.get('label') or '', c.get('description') or '')} "
-                f"{_reason_form('/reject', {'run': run, 'id': c['id']}, 'Reject')}</p></details>")
-
-    def group(n, cls, kids_html):
-        ans = "".join(f"<p class=small><b>Answers the question:</b> {e(a)}</p>" for a in n.get("answers") or [])
-        return (f"<div class=card><span class={cls}><b>{e(n['id'])}</b> {e(n.get('label') or '')}</span>"
-                f"<p class='small mut'>{e(n.get('description') or '')}</p>{ans}"
-                f"<p>{_revise_form({'run': run, 'id': n['id']}, n.get('label') or '', n.get('description') or '')} "
-                f"{_reason_form('/reject', {'run': run, 'id': n['id']}, 'Reject')}</p>{kids_html}</div>")
-
-    b.append(f"<h2>Data structure</h2><p class='small mut'>{e(L['dimension'])} › {e(L['theme'])} › {e(L['concept'])}; "
-             "open a concept for its quotes. Revise and Reject are recorded with your reason in the run's log.</p>")
-    for d in st.tree:
-        b.append(group(d, "d", "".join(group(t, "t", "".join(concept(c) for c in t.get("children", []))) for t in d.get("children", []))))
-    for t in st.unplaced.get("theme", []):
-        b.append(group(t, "t", "".join(concept(c) for c in t.get("children", []))))
-    loose = st.unplaced.get("concept", [])
-    if loose:
-        b.append(f"<h3>{e(plural(L['concept']))} not yet in a {e(L['theme'].lower())} ({len(loose)})</h3>" + "".join(concept(c) for c in loose))
-    return page(f"Run {run}", "".join(b))
-
-
-def compare_page(study: Study, params: dict) -> str:
-    runs = [r["id"] for r in study.runs()]
-    chosen = params.get("run", [])
-    nav = "<nav class=small><a href='/'>Study</a><a href='/compare'>Compare</a></nav>"
-    boxes = "".join(f"<label style='margin-right:14px'><input type=checkbox name=run value='{e(r)}' {'checked' if r in chosen else ''}> {e(r)}</label>"
-                    for r in runs)
-    b = [nav, "<h1>Compare research questions</h1>",
-         f"<form method=post action='/compare' class=card><input type=hidden name=token value='{TOKEN}'>{boxes}"
-         "<p><button class=primary>Compare selected runs</button></p></form>"]
-    made = sorted(study.out.glob("compare_*.html"), key=lambda p: p.stat().st_mtime, reverse=True)
-    if made:
-        b.append("<h2>Comparisons</h2><ul>" + "".join(
-            f"<li><a href='/out/{quote(p.name)}'>{e(p.name)}</a> · <a href='/out/{quote(p.with_suffix('.xlsx').name)}'>xlsx</a></li>" for p in made) + "</ul>")
-    b.append(_jobs_html("compare"))
-    return page("Compare", "".join(b))
 
 
 def make_handler(root: Path):
