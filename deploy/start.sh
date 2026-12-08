@@ -6,7 +6,11 @@ STUDY="$DATA/study"
 mkdir -p "$DATA/typedb" "$DATA/typedb-logs" "$STUDY/raw" "$DATA/home"
 export HOME="$DATA/home"   # Claude Code keeps its settings here
 
-[ -n "$ANTHROPIC_API_KEY" ] || echo "warning: ANTHROPIC_API_KEY is not set; uploads and review work, coding runs will fail." >&2
+if [ "${GRQ_PROVIDER:-claude}" = "gemini" ]; then
+  [ -n "$GEMINI_API_KEY$GOOGLE_API_KEY" ] || echo "warning: GEMINI_API_KEY is not set; uploads and review work, coding runs will fail." >&2
+else
+  [ -n "$ANTHROPIC_API_KEY" ] || echo "warning: ANTHROPIC_API_KEY is not set; uploads and review work, coding runs will fail." >&2
+fi
 
 /opt/typedb/typedb server \
   --server.listen-address 127.0.0.1:1729 \
@@ -31,6 +35,7 @@ PY
 if [ ! -f "$STUDY/study.yaml" ]; then
   cat > "$STUDY/study.yaml" <<YAML
 name: ${GRQ_STUDY_NAME:-study}
+provider: ${GRQ_PROVIDER:-claude}
 model: ${GRQ_MODEL:-opus}
 calibration: 1
 seed: 1

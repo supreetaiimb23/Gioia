@@ -64,6 +64,7 @@ def create_run(study: Study, rq_id: str, suffix: str | None = None, question: st
 def run_auto(study: Study, run: str, say=print) -> None:
     from qls.agent import pipeline
 
+    study.use_provider()
     pipeline(study.project, run, calibration=study.calibration, seed=study.seed, model=study.model, say=say)
 
 
@@ -118,6 +119,7 @@ def step(study: Study, run: str, say=print) -> dict:
 
     def session(task, srcs=None):
         say(f"{run}: session {task} {' '.join(srcs or [])}")
+        study.use_provider()
         r = run_session(p, run, task, srcs, "agent:scholar-1", study.model)
         say(f"{run}:   exit {r['exit']}, {r.get('num_turns')} turns, cost {r.get('total_cost_usd')}")
         if r["exit"] != 0 or r.get("is_error"):

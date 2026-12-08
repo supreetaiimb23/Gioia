@@ -9,7 +9,10 @@
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -63,7 +66,13 @@ class Study:
         self.cfg = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
         self.name = self.cfg.get("name") or self.root.name
         self.levels = {**DEFAULT_LEVELS, **(self.cfg.get("levels") or {})}
-        self.model = self.cfg.get("model", "opus")
+        # claude (Claude Code) or gemini (grq-gemini-agent); GRQ_PROVIDER overrides study.yaml
+        self.provider = (os.environ.get("GRQ_PROVIDER") or self.cfg.get("provider") or "claude").lower()
+        if self.provider not in ("claude", "gemini"):
+            raise StudyError(f"provider must be claude or gemini, not {self.provider!r}")
+        self.model = os.environ.get("GRQ_MODEL") or self.cfg.get("model", "opus")
+        if self.provider == "gemini" and not str(self.model).startswith("gemini"):
+            self.model = os.environ.get("GRQ_GEMINI_MODEL") or "gemini-2.5-pro"
         self.calibration = int(self.cfg.get("calibration", 1))
         self.seed = int(self.cfg.get("seed", 1))
         self.sources = list(self.cfg.get("sources") or [])
@@ -135,6 +144,17 @@ class Study:
         extra[term] = replacement.strip() or "[redacted]"
         self.extra_redact_file.parent.mkdir(parents=True, exist_ok=True)
         self.extra_redact_file.write_text(yaml.safe_dump(extra, allow_unicode=True), encoding="utf-8")
+
+    def use_provider(self) -> None:
+        """Point qls's agent sessions at the right program: Claude Code, or the Gemini adapter."""
+        if self.provider != "gemini":
+            return
+        agent = shutil.which("grq-gemini-agent") or str(Path(sys.executable).with_name("grq-gemini-agent"))
+        if not Path(agent).exists():
+            raise StudyError("grq-gemini-agent not found: reinstall gioia-rq.")
+        if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
+            raise StudyError("Set GEMINI_API_KEY to code with Gemini.")
+        os.environ["QLS_CLAUDE"] = agent
 
     def remove_source(self, sid: str) -> None:
         """Undo add_source (only uploaded sources; study.yaml is never edited)."""

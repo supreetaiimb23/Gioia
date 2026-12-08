@@ -1,4 +1,4 @@
-# Render Blueprint: New > Blueprint, pick this repository, fill in the API key.
+# Render Blueprint: New > Blueprint, pick this repository, fill in GEMINI_API_KEY.
 services:
   - type: web
     name: gioia-coding
@@ -12,9 +12,12 @@ services:
       mountPath: /data       # study, uploads, database
       sizeGB: 5
     envVars:
-      - key: ANTHROPIC_API_KEY   # Claude for the coding agents; billed per use
+      - key: GRQ_PROVIDER        # gemini or claude
+        value: gemini
+      - key: GEMINI_API_KEY      # from aistudio.google.com; use a paid-tier key for interview data
         sync: false
+      - key: GRQ_MODEL
+        value: gemini-2.5-pro
       - key: GRQ_STUDY_NAME
         value: study
-      - key: GRQ_MODEL
-        value: opus
+      # For Claude instead: set GRQ_PROVIDER=claude, GRQ_MODEL=opus and add ANTHROPIC_API_KEY.

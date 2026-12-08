@@ -315,3 +315,72 @@ def test_health_and_names_to_hide(study):
     finally:
         srv.shutdown()
     assert Study(st.root).redact_terms["Meena"] == "[Doctor M]"
+
+
+class _FakeGemini:
+    """Stands in for google.genai.Client: replays a script of tool calls, then a final message."""
+
+    def __init__(self, script):
+        from google.genai import types
+
+        self.types, self.script, self.seen = types, list(script), []
+        self.aio = self
+        self.models = self
+
+    async def generate_content(self, model, contents, config):
+        t = self.types
+        self.seen.append(contents[-1])
+        step = self.script.pop(0)
+        if isinstance(step, str):
+            parts = [t.Part.from_text(text=step)]
+        else:
+            parts = [t.Part(function_call=t.FunctionCall(name=n, args=a)) for n, a in step]
+        return t.GenerateContentResponse(candidates=[t.Candidate(content=t.Content(role="model", parts=parts))])
+
+
+def test_gemini_agent_codes_through_qls_tools(study, capsys):
+    import asyncio
+    import sys as _sys
+
+    from grq.driver import create_run
+    from grq.gemini_agent import run
+
+    st, _ = study
+    rid = create_run(st, "rq-a", "gem", say=lambda m: None)
+    mcp = {"mcpServers": {"qls": {"command": _sys.executable, "args": ["-m", "qls", "mcp", "--project", str(st.gos_root),
+                                                                       "--run", rid, "--actor", "agent:gemini-test"],
+                                  "env": {"QLS_SESSION": "gemini-test"}}}}
+    fake = _FakeGemini([
+        [("list_sources", {})],
+        [("add_concept", {"label": "Typing splits attention", "description": "Typing and talking clash.",
+                          "quotes": [{"text": "A doctor can't type and talk to the patient together", "reason": "says so",
+                                      "source": "ENT"}]})],
+        "Coded one concept.",
+    ])
+    res = asyncio.run(run("Code ENT.", mcp, "gemini-2.5-pro", 10, client=fake))
+    assert res["subtype"] == "success" and res["num_turns"] == 3 and res["result"] == "Coded one concept."
+    lines = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
+    assert lines[0]["subtype"] == "init" and "mcp__qls__add_concept" in lines[0]["tools"]
+    outs = [x["tool_result"]["output"] for x in lines if x.get("type") == "user"]
+    assert "ENT" in outs[0] and '"ok": true' in outs[1].replace("'", '"').lower().replace(": true", ": true")
+    assert st.session(rid).status()["objects"].get("concept") == 1
+    st.project.drop_run(rid)
+
+
+def test_gemini_provider_settings(study, monkeypatch):
+    from grq.study import Study
+
+    st, _ = study
+    monkeypatch.setenv("GRQ_PROVIDER", "gemini")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    s = Study(st.root)
+    assert s.model.startswith("gemini")
+    with pytest.raises(Exception, match="GEMINI_API_KEY"):
+        s.use_provider()
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    s.use_provider()
+    import os as _os
+
+    assert _os.environ["QLS_CLAUDE"].endswith("grq-gemini-agent")
+    monkeypatch.delenv("QLS_CLAUDE")
