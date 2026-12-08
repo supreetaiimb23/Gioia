@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     x.add_argument("--formats", default="xlsx,svg,png,qdpx,html,site")
     x = sub.add_parser("review")
     x.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8765)))
-    x.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to serve publicly (needs GRQ_PASSWORD)")
+    x.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to serve on all addresses (e.g. on Render)")
     a = ap.parse_args(argv)
 
     try:

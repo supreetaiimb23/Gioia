@@ -6,7 +6,6 @@ STUDY="$DATA/study"
 mkdir -p "$DATA/typedb" "$DATA/typedb-logs" "$STUDY/raw" "$DATA/home"
 export HOME="$DATA/home"   # Claude Code keeps its settings here
 
-[ -n "$GRQ_PASSWORD" ] || { echo "GRQ_PASSWORD is not set: refusing to start a public page without a password." >&2; exit 1; }
 [ -n "$ANTHROPIC_API_KEY" ] || echo "warning: ANTHROPIC_API_KEY is not set; uploads and review work, coding runs will fail." >&2
 
 /opt/typedb/typedb server \

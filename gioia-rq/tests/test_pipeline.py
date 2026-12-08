@@ -300,34 +300,18 @@ def test_upload_messy_files(study):
     assert "Lakeview" not in (st2.prepared / "qa.txt").read_text()
 
 
-def test_password_and_names_to_hide(study, monkeypatch):
-    import base64
-
+def test_health_and_names_to_hide(study):
     from grq import review
     from grq.study import Study
 
     st, _ = study
-    monkeypatch.setenv("GRQ_PASSWORD", "s3cret")
     srv = ThreadingHTTPServer(("127.0.0.1", 0), review.make_handler(st.root))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
-
-    def req(path, data=None, pw=None):
-        r = urllib.request.Request(base + path, data=urllib.parse.urlencode(data).encode() if data else None,
-                                   method="POST" if data else "GET")
-        if pw:
-            r.add_header("Authorization", "Basic " + base64.b64encode(f"x:{pw}".encode()).decode())
-        try:
-            return urllib.request.urlopen(r).status
-        except urllib.error.HTTPError as exc:
-            return exc.code
     try:
-        assert req("/healthz") == 200
-        assert req("/") == 401 and req("/", pw="wrong") == 401 and req("/", pw="s3cret") == 200
-        assert req("/redact", {"term": "Meena", "replacement": "[Doctor M]", "token": review.TOKEN}) == 401
-        assert req("/redact", {"term": "Meena", "replacement": "[Doctor M]", "token": review.TOKEN}, pw="s3cret") == 200
+        assert urllib.request.urlopen(base + "/healthz").status == 200
+        data = urllib.parse.urlencode({"term": "Meena", "replacement": "[Doctor M]", "token": review.TOKEN}).encode()
+        assert urllib.request.urlopen(urllib.request.Request(base + "/redact", data=data, method="POST")).status == 200
     finally:
         srv.shutdown()
     assert Study(st.root).redact_terms["Meena"] == "[Doctor M]"
-    with pytest.raises(Exception):
-        review.serve(st.root, 0, "0.0.0.0") if not monkeypatch.delenv("GRQ_PASSWORD") else None

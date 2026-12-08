@@ -129,14 +129,13 @@ The repository has a `Dockerfile` and a `render.yaml` Blueprint: one container r
 and the review page, with everything stored on a disk at `/data`.
 
 1. On Render: **New → Blueprint**, connect this repository.
-2. Fill in the two secrets it asks for:
-   - `GRQ_PASSWORD`: password for the page (the browser asks for it; any user name works).
-   - `ANTHROPIC_API_KEY`: from console.anthropic.com. The coding agents run on it; billed per use.
+2. Fill in `ANTHROPIC_API_KEY` (from console.anthropic.com). The coding agents run on it; billed per use.
 3. Deploy. The service needs a paid instance (Starter) because of the disk.
 
-Then open the service URL, sign in, upload transcripts, add **Names to hide**, and ask a research
-question. The page will not start without `GRQ_PASSWORD`. Transcripts are stored on Render and the
-redacted text goes to Anthropic: check that your ethics approval allows both.
+Then open the service URL, upload transcripts, add **Names to hide**, and ask a research question.
+The page has no login: anyone with the URL can see the transcripts and start runs on your API key.
+Transcripts are stored on Render and the redacted text goes to Anthropic: check that your ethics
+approval allows both.
 
 On the server, `.doc` files are not read (save as `.docx`); `.rtf`, `.odt` and `.html` go through pandoc.
 

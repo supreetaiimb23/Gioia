@@ -1,4 +1,4 @@
-# Render Blueprint: New > Blueprint, pick this repository, fill in the two secrets.
+# Render Blueprint: New > Blueprint, pick this repository, fill in the API key.
 services:
   - type: web
     name: gioia-coding
@@ -12,8 +12,6 @@ services:
       mountPath: /data       # study, uploads, database
       sizeGB: 5
     envVars:
-      - key: GRQ_PASSWORD    # password for the page (any user name)
-        sync: false
       - key: ANTHROPIC_API_KEY   # Claude for the coding agents; billed per use
         sync: false
       - key: GRQ_STUDY_NAME

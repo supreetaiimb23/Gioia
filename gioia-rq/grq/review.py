@@ -430,33 +430,10 @@ def make_handler(root: Path):
         def _err(self, exc: Exception):
             self._send(page("Error", f"<h1>Error</h1><p class=bad>{e(str(exc))}</p><p><a href='javascript:history.back()'>Back</a></p>").encode(), code=400)
 
-        def _authorised(self) -> bool:
-            """HTTP Basic auth when GRQ_PASSWORD is set (any user name)."""
-            pw = os.environ.get("GRQ_PASSWORD")
-            if not pw:
-                return True
-            import base64
-            import hmac
-
-            h = self.headers.get("Authorization") or ""
-            try:
-                given = base64.b64decode(h[6:]).decode("utf-8").split(":", 1)[1] if h.startswith("Basic ") else ""
-            except Exception:  # noqa: BLE001
-                given = ""
-            if hmac.compare_digest(given.encode(), pw.encode()):
-                return True
-            self.send_response(401)
-            self.send_header("WWW-Authenticate", 'Basic realm="Gioia Coding", charset="UTF-8"')
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return False
-
         def do_GET(self):
             u = urlparse(self.path)
             if u.path == "/healthz":
                 return self._send(b"ok", "text/plain")
-            if not self._authorised():
-                return
             study = Study(root)
             try:
                 if u.path == "/":
@@ -486,8 +463,6 @@ def make_handler(root: Path):
 
         def do_POST(self):
             u = urlparse(self.path)
-            if not self._authorised():
-                return
             n = int(self.headers.get("Content-Length") or 0)
             ctype = self.headers.get("Content-Type") or ""
             files = []
@@ -593,8 +568,6 @@ def make_handler(root: Path):
 
 
 def serve(root: Path, port: int = 8765, host: str = "127.0.0.1") -> None:
-    if host not in ("127.0.0.1", "localhost", "::1") and not os.environ.get("GRQ_PASSWORD"):
-        raise StudyError("Set GRQ_PASSWORD before serving on a public address: the page has the transcripts and coding.")
     srv = ThreadingHTTPServer((host, port), make_handler(root))
     print(f"grq review: http://{host}:{port}/  (Ctrl-C to stop)", flush=True)
     try:
