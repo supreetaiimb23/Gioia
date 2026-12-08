@@ -30,6 +30,10 @@ details>summary{cursor:pointer}
 .topbar{position:sticky;top:0;z-index:40;height:56px;display:flex;align-items:center;gap:12px;padding:0 20px;background:var(--bg);border-bottom:3px solid var(--brand)}
 .brand{display:flex;align-items:center;gap:12px;color:var(--fg);min-width:0}.brand:hover{text-decoration:none}
 .mark{width:32px;height:32px;border-radius:6px;background:var(--brand);color:#fff;display:flex;align-items:center;justify-content:center;font-family:var(--display);font-weight:700;font-size:17px}
+.brand img{height:38px;width:auto;display:block}
+.foot{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;max-width:1180px;margin:0 auto;padding:20px 32px 32px;border-top:1px solid var(--line)}
+.credit{display:flex;align-items:center;gap:14px}.credit img{height:52px;width:auto}
+.credit b{display:block;font-size:13px}.credit span{display:block;font-size:12px;color:var(--mut)}
 .brand-title{border-left:1px solid var(--line);padding-left:12px;min-width:0}
 .brand-title b{display:block;font-family:var(--display);font-size:15px;line-height:1.15}
 .brand-title span{display:block;font-size:12px;color:var(--brand);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px}
@@ -127,12 +131,12 @@ def plural(word: str) -> str:
     return w if w.endswith("s") else w + "s"
 
 
-def page(title: str, body: str, extra_head: str = "", top: str = "") -> str:
+def page(title: str, body: str, extra_head: str = "", top: str = "", bottom: str = "") -> str:
     """A full HTML page; `top` is an optional app bar above the content."""
     return (f"<!doctype html><html lang=en><head><meta charset=utf-8>"
             f"<meta name=viewport content='width=device-width,initial-scale=1'><meta name=color-scheme content=light>"
             f"<title>{e(title)}</title><style>{CSS}</style>{extra_head}</head>"
-            f"<body>{top}<main class=page>{body}</main></body></html>")
+            f"<body>{top}<main class=page>{body}</main>{bottom}</body></html>")
 
 
 def table(head: list[str], rows: list[list], num: set[int] | None = None) -> str:

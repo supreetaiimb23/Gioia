@@ -107,10 +107,13 @@ def _steps(stage: str | None, done: list, mini: bool = False) -> str:
 def _shell(study: Study, title: str, body: str, active: str = "") -> str:
     tabs = "".join(f"<a href='{h}'{' aria-current=page' if active == k else ''}>{e(t)}</a>"
                    for k, h, t in (("study", "/", "Study"), ("compare", "/compare", "Compare")))
-    top = (f"<header class=topbar><a class=brand href='/'><span class=mark>G</span>"
-           f"<span class=brand-title><b>Gioia RQ</b><span>{e(study.name)}</span></span></a>"
+    top = (f"<header class=topbar><a class=brand href='/' aria-label='Home'><img src='/brand/iimb.png' alt='IIM Bangalore logo'>"
+           f"<span class=brand-title><b>Gioia Coding</b><span>{e(study.name)}</span></span></a>"
            f"<nav class=tabs-top>{tabs}</nav></header>")
-    return page(title, body, top=top)
+    foot = ("<footer class=foot><div class=credit><img src='/brand/csitm.png' alt='CSITM logo'>"
+            "<div><b>Developed by CSITM, IIM Bangalore</b><span>Centre for Software and Information Technology Management</span></div></div>"
+            "<span class='small mut'>Runs on this computer · transcripts are anonymised before any model sees them</span></footer>")
+    return page(title, body, top=top, bottom=foot)
 
 
 def _jobs_html(key: str | None = None) -> str:
@@ -418,6 +421,9 @@ def make_handler(root: Path):
             try:
                 if u.path == "/":
                     return self._send(home(study).encode())
+                if u.path in ("/brand/iimb.png", "/brand/csitm.png"):
+                    f = Path(__file__).parent / "assets" / u.path.rsplit("/", 1)[1]
+                    return self._send(f.read_bytes(), "image/png")
                 if u.path == "/compare":
                     return self._send(compare_page(study, parse_qs(u.query)).encode())
                 if u.path.startswith("/run/"):
